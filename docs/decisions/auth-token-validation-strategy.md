@@ -1,6 +1,6 @@
-왜 LS AT + Cookie RT 구조인지 작성 필요 + 향후 보안 내용 knowledge/token-strategy.md로 이동
-
 # ADR-0003: Token Validation & Session Invalidation Strategy
+
+> 이 문서는 서버 검증 전략에 대한 설계 기록이다. 이 프론트엔드 저장소만으로 서버의 서명·클레임 검증, 저장소 조회, 리프레시 토큰 회전이나 쿠키 속성의 실제 적용 여부를 확인할 수 없다. 현재 프론트엔드의 액세스 토큰 저장 위치는 `localStorage`다.
 
 ## Status
 
@@ -10,8 +10,8 @@ Accepted
 
 현재 인증 구조는 다음과 같다.
 
-- Access Token (AT): Authorization: Bearer 헤더로 전송 (클라이언트 메모리 저장)
-- Refresh Token (RT): HttpOnly + Secure 쿠키로 저장
+- Access Token (AT): Authorization: Bearer 헤더로 전송 (현재 프론트엔드는 `localStorage`에 저장)
+- Refresh Token (RT): HttpOnly + Secure 쿠키로 저장하도록 설계 (서버 설정은 별도 확인 필요)
 - `/api/reissue`를 통해 AT 재발급
 
 JWT 기반 인증을 도입하면서 다음과 같은 질문이 발생하였다.

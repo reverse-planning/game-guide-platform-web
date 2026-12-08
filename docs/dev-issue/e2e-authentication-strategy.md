@@ -1,5 +1,7 @@
 # Dev Issue: E2E Authentication Strategy
 
+> 당시 테스트 설계와 배경을 기록한 문서다. 현재 라우트 loader는 `viewer`가 아닌 로컬 액세스 토큰의 존재 여부를 확인하고, 앱 초기화는 토큰이 있으면 세션 조회를 수행한다. 아래의 store 기반 인증 판단은 과거 구조의 설명이다.
+
 ## 배경
 
 프로젝트에서 E2E 테스트를 도입하면서 Playwright의 **authentication reuse 전략**을 적용하려 했다.

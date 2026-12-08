@@ -1,5 +1,7 @@
 # Dev Issue: Error Layer Design
 
+> 아래는 오류 처리 설계와 작업 당시의 기록이다. 현재 구현에서 응답이 없는 오류와 5xx는 `AppError`로 변환하고 4xx는 Axios 오류로 서비스에 전달한다. 페이지가 `AppError`와 `ResponseShapeError`도 처리하므로 모든 오류가 하나의 변환 경로를 거치는 것은 아니다. `requestWithAuthRetry`의 재발급 실패는 원인에 관계없이 `UNAUTHORIZED`로 변환된다.
+
 ## 배경
 
 프로젝트 초기에는 API 요청 실패를 **페이지에서 직접 처리**하고 있었다.
