@@ -1,151 +1,26 @@
-# ADR-0004: Session Bootstrap Strategy
+# 세션 초기화 전략
 
-## Status
+## 배경
 
-Accepted
+새로고침하면 메모리에 있던 `viewer`가 사라진다. 화면에서 현재 사용자를 다시 표시하려면 앱 시작 시 사용자 정보를 복구해야 한다.
 
-## Context
+## 선택지
 
-SPA(Single Page Application)에서는 페이지 새로고침 시
-클라이언트 메모리에 저장된 상태가 초기화된다.
+| 방식 | 특징 |
+| --- | --- |
+| 액세스 토큰으로 세션 조회 | 일반 보호 요청과 같은 인증 경로를 사용한다. 만료된 토큰이면 실패 후 재발급이 필요할 수 있다. |
+| 리프레시 토큰으로 세션 조회 | 초기 조회에서 만료된 액세스 토큰을 쓰지 않는다. 서버가 리프레시 토큰으로 사용자 확인을 지원해야 한다. |
 
-이로 인해 다음 문제가 발생한다.
+## 결정과 이유
 
-- 로그인 UI 상태(`viewer`)가 사라짐
-- 현재 로그인 사용자를 다시 확인해야 함
-- 토큰이 존재하더라도 UI 상태는 복구되지 않음
+액세스 토큰을 사용해 세션을 조회하는 방식을 선택했다. 일반 API 요청과 같은 Bearer 인증 경로를 사용하고, 리프레시 토큰은 재발급 용도로 구분하기 위해서다.
 
-따라서 앱 시작 시점에 **현재 로그인 사용자 정보를 복구하는 bootstrap 과정**이 필요하다.
+## 현재 구현
 
-이때 두 가지 접근 방식이 존재한다.
+앱 시작 시 `localStorage`의 액세스 토큰이 있으면 `GET /api/session`을 요청하고 응답의 닉네임으로 `viewer`를 복구한다. 토큰이 없으면 `viewer`를 비운다. 조회가 401이면 인증 재시도 함수가 `/api/reissue`를 호출한 뒤 원 요청을 한 번 재시도한다.
 
----
+관련 코드: [`bootstrapSession.ts`](../../src/app/bootstrapSession.ts), [`sessionService.ts`](../../src/services/sessionService.ts), [`apiClient.ts`](../../src/services/apiClient.ts)
 
-## Option A — Access Token 중심 Bootstrap
+## 한계와 후속 검토
 
-앱 시작 시 클라이언트는 `accessToken`을 사용해 `/session` API를 호출한다.
-
-```
-localStorage accessToken 존재
-        ↓
-GET /api/session
-        ↓
-AT 검증
-        ↓
-성공 → 사용자 정보 반환
-        ↓
-viewer 복구
-```
-
-만약 access token이 만료된 경우 다음 흐름이 발생한다.
-
-```
-GET /api/session
-        ↓
-401 Unauthorized
-        ↓
-POST /api/reissue (RT cookie 사용)
-        ↓
-새 accessToken 발급
-        ↓
-GET /api/session 재요청
-        ↓
-viewer 복구
-```
-
-### 특징
-
-- Authorization header 기반 인증 흐름과 일관성 유지
-- 일반 API 요청 구조와 동일한 검증 방식 사용
-- AT 만료 시 bootstrap 과정에서 한 번의 실패 요청 발생 가능
-
----
-
-## Option B — Refresh Token 중심 Bootstrap
-
-앱 시작 시 `/session` 요청은 access token 없이 수행된다.
-서버는 `refreshToken` 쿠키를 기반으로 현재 사용자를 식별한다.
-
-```
-GET /api/session
-        ↓
-RT cookie 검증
-        ↓
-현재 사용자 확인
-        ↓
-사용자 정보 반환
-        ↓
-viewer 복구
-```
-
-필요한 경우 서버는 다음 중 하나를 수행할 수 있다.
-
-- 새로운 access token 발급
-- 이후 `/reissue`를 통해 AT 재발급
-
-### 특징
-
-- bootstrap 과정에서 access token 만료로 인한 실패 요청이 발생하지 않음
-- session cookie 기반 인증 모델과 유사한 구조
-- 서버가 RT 검증을 통해 사용자 식별을 수행
-
----
-
-## Decision
-
-본 프로젝트에서는 **Option A (Access Token 중심 Bootstrap)** 전략을 채택한다.
-
-이 방식은 다음 이유로 선택되었다.
-
-1. **Authorization header 기반 인증 흐름과의 일관성 유지**
-
-   대부분의 API 요청은 access token을 사용해 인증된다.
-
-2. **토큰 검증 책임을 access token 중심으로 유지**
-
-   refresh token은 재발급 전용으로 사용한다.
-
-3. **REST API 인증 구조와의 자연스러운 결합**
-
-   모든 보호 API가 동일한 인증 방식(Authorization header)을 사용한다.
-
----
-
-## Rationale
-
-Access token 중심 bootstrap은 다음과 같은 특성을 가진다.
-
-- 인증 검증 흐름이 일반 API 요청과 동일하다.
-- 서버 인증 로직이 단순해진다.
-- refresh token의 역할을 **재발급 전용(reissue only)** 으로 제한할 수 있다.
-
-bootstrap 과정에서 access token이 만료된 경우
-`/api/session → 401 → /api/reissue → retry` 흐름이 발생할 수 있지만
-이는 설계상 허용 가능한 비용으로 판단하였다.
-
----
-
-## Consequences
-
-### 장점
-
-- 인증 검증 흐름 단순화
-- Authorization header 기반 인증과 일관성 유지
-- refresh token의 책임을 재발급으로 제한
-
-### 단점
-
-- bootstrap 시 access token 만료로 인한 401 요청이 발생할 수 있음
-- viewer 복구를 위해 추가 요청이 필요할 수 있음
-
----
-
-## Future Considerations
-
-다음 조건에서 bootstrap 전략 재검토 가능성이 있다.
-
-- 인증 실패 요청을 최소화해야 하는 UX 요구 증가
-- session cookie 기반 인증 구조로의 전환
-- 서버에서 refresh token을 통해 사용자 식별을 수행하는 구조 도입
-
-이 경우 **RT 중심 bootstrap 전략(Option B)** 을 검토할 수 있다.
+초기화 중 세션 조회가 실패하면 네트워크 오류를 포함해 토큰과 `viewer`를 지운다. 토큰이 없으면 리프레시 쿠키만으로 복구를 시도하지 않는다. 인증 거부와 일시적인 확인 실패를 구분할지, 토큰이 없을 때도 복구를 시도할지는 별도 정책이 필요하다. 서버의 리프레시 토큰 저장·검증 방식은 이 프론트엔드 저장소에서 확인할 수 없다.
